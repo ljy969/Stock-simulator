@@ -434,6 +434,12 @@
                                 <label data-i18n="auto.maxAmount">单次最大金额</label>
                                 <input type="number" id="auto-max-amount" min="1000" step="1000" placeholder="输入金额" data-i18n-placeholder="auto.maxAmountPlaceholder">
                                 <small class="form-hint" data-i18n="auto.maxAmountHint">留空则不限制</small>
+                                </div>
+                                <!-- FIX A1: 风控三项此前只在点击「添加股票」那一刻被读取，
+                                     之后再改完全无效。补一个显式的批量下发入口。 -->
+                                <div class="form-row">
+                                    <button id="apply-risk-btn" class="btn-secondary" data-i18n="auto.applyRisk">应用到全部策略</button>
+                                    <small class="form-hint" data-i18n="auto.applyRiskHint">把上方止损/止盈/单次最大金额写入所有已添加的策略；编辑某条策略时修改会实时生效。</small>
                             </div>
                             <div class="form-row warning-row">
                                 <label class="warning-label" data-i18n="auto.warningTitle">⚠️ 风险提示</label>

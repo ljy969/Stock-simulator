@@ -3940,3 +3940,8 @@ input[type="number"] {
     background: #ff3742;
     border-color: #ff3742;
 }
+
+/* ==== FIX A3: 自动交易单策略熔断状态 ==== */
+.auto-trade-stock-item[disabled] { opacity: .55; border-left: 3px solid var(--danger, #e5484d); }
+.auto-trade-stock-item .stock-disabled { margin-top: 4px; font-size: 12px; color: var(--danger, #e5484d); }
+#apply-risk-btn { width: 100%; margin-top: 4px; }

@@ -664,6 +664,11 @@ class StockSimulator {
             // keep producing failure records forever. Consecutive failures instead
             // trip a separate circuit breaker.
             consecutiveFailures: 0,
+            // FIX A3: 失败计数改为「按策略」维度，全局计数器只作为兜底。
+            failureCounts: {},
+            // FIX A6: 失败记录改为脏标记 + 节流落盘，不再每条都全量加密写 localStorage。
+            _dirty: false,
+            _saveTimer: null,
             maxConsecutiveFailures: 20,
             editingIndex: null  // 当前正在编辑的配置索引
         };
@@ -1553,6 +1558,9 @@ class StockSimulator {
                 this.saveUsers();
             }
             this.startMarketSimulation();
+            // FIX A9: 旧实现只重建了行情定时器，自动交易仍按启动时的旧频率轮询，
+            // 导致「检查频率」与「行情 tick」脱节。这里同步重建自动交易定时器。
+            this.restartAutoTradeTimer();
         });
 
         // 时间控制（设置面板）
@@ -1579,6 +1587,19 @@ class StockSimulator {
 
         // 自动交易输入
         document.getElementById('auto-code').addEventListener('input', (e) => this.onAutoTradeCodeInput(e.target.value));
+
+        // FIX A1: 「风险控制」页的止损/止盈/单次最大金额此前没有任何事件绑定 ——
+        // 这三个值只在点击「添加股票」的那一瞬间被读取一次。用户按直觉
+        // 「先加股票 → 再去风控页填止损 → 启动自动交易」时，止损止盈永远不生效。
+        // 现在: (1) 编辑某条策略时实时同步该策略; (2) 提供「应用到全部策略」按钮批量下发。
+        ['auto-stop-loss', 'auto-take-profit', 'auto-max-amount'].forEach((id) => {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.addEventListener('input', () => this.onRiskControlInput());
+            el.addEventListener('change', () => this.onRiskControlInput());
+        });
+        const applyRiskBtn = document.getElementById('apply-risk-btn');
+        if (applyRiskBtn) applyRiskBtn.addEventListener('click', () => this.applyRiskControlToAll());
         document.getElementById('auto-price-type').addEventListener('change', (e) => {
             document.getElementById('auto-limit-price').disabled = e.target.value === 'market';
         });
@@ -2465,9 +2486,10 @@ class StockSimulator {
                 this.autoTrade.interval = null;
             }
             // 如果自动交易是启用状态且未暂停，启动定时器
-            if (this.autoTrade.enabled && !this.autoTrade.paused && this.autoTrade.configs.length > 0) {
-                this.autoTrade.interval = setInterval(() => this.checkAutoTradeCondition(), this.refreshRate);
-            }
+            // FIX A2/A3: 载入存档后先归一化自动交易运行期状态(补齐新字段 + 迁移旧语义)。
+            this.normalizeAutoTradeState();
+            // FIX A9: 走统一入口，频率始终等于当前 refreshRate。
+            this.restartAutoTradeTimer();
         }
         
         // 加载用户主题偏好（跨浏览器持久化）
@@ -7245,7 +7267,11 @@ class StockSimulator {
 
     // 自动交易相关方法
     onAutoTradeCodeInput(code) {
-        const stock = StockPool.find(s => s.code === code);
+        // FIX A8: 复用 _stockPoolByCode 缓存，避免每次按键都 O(n) 扫 387 只股票。
+        const normalized = normalizeStockCode(code);
+        const stock = this._stockPoolByCode
+            ? this._stockPoolByCode.get(normalized)
+            : StockPool.find(s => s.code === normalized);
         const nameEl = document.getElementById('auto-name');
         
         if (stock && this.stockData.has(stock.code)) {
@@ -7321,7 +7347,9 @@ class StockSimulator {
             maxQuantity = holding ? holding.quantity : 0;
         }
         
-        const quantity = Math.floor(maxQuantity * ratio / this.currentSave.settings.tradeUnit) * this.currentSave.settings.tradeUnit;
+        // FIX A8: 上面已经算过带兜底的 tradeUnit，这里却又直接读 settings.tradeUnit，
+        // settings 缺失时会得到 NaN 并写进输入框。统一使用 tradeUnit。
+        const quantity = tradeUnit > 0 ? Math.floor(maxQuantity * ratio / tradeUnit) * tradeUnit : 0;
         document.getElementById('auto-quantity').value = quantity > 0 ? String(quantity) : '';
     }
 
@@ -7492,6 +7520,20 @@ class StockSimulator {
     }
 
     // 删除自动交易股票
+    // FIX A3: 恢复被单独熔断的策略。
+    resumeAutoTradeStock(index) {
+        const config = this.autoTrade.configs[index];
+        if (!config) return;
+        config.disabled = false;
+        config.disabledReason = '';
+        if (this.autoTrade.failureCounts) {
+            this.autoTrade.failureCounts[config.code + '-' + config.direction] = 0;
+        }
+        this.renderAutoTradeStockList();
+        this.saveAutoTradeState();
+        this.showNotification(I18n.t('auto.configResumed', { name: config.name }));
+    }
+
     removeAutoTradeStock(index) {
         // 如果正在编辑被删除的配置，清除编辑状态
         if (this.autoTrade.editingIndex === index) {
@@ -7656,6 +7698,8 @@ class StockSimulator {
         this.autoTrade.records = this.currentSave.autoTrade.records || [];
         // P1 Fix: 与 loadSave 保持一致，从存档恢复冷却时间
         this.autoTrade.lastTradeTimes = this.currentSave.autoTrade.lastTradeTimes || {};
+        // FIX A2/A3: 补齐新增运行期字段并迁移旧的「盈利目标 below」语义。
+        this.normalizeAutoTradeState();
         
         return true;
     }
@@ -7688,6 +7732,13 @@ class StockSimulator {
         this.autoTrade.records = [];
         this.autoTrade.lastTradeTimes = {};
         this.autoTrade.editingIndex = null;
+        // FIX A3 / A6: 清空按策略失败计数与节流定时器。
+        this.autoTrade.failureCounts = {};
+        this.autoTrade._dirty = false;
+        if (this.autoTrade._saveTimer) {
+            clearTimeout(this.autoTrade._saveTimer);
+            this.autoTrade._saveTimer = null;
+        }
         
         // 保存到存档
         this.currentSave.autoTrade = {
@@ -7740,13 +7791,24 @@ class StockSimulator {
             const qtyLabel = escapeHtml(I18n.t('auto.quantityLabel'));
             const editText = escapeHtml(I18n.t('common.edit'));
             const delText = escapeHtml(I18n.t('common.delete'));
+            const resumeText = escapeHtml(I18n.t('auto.resumeConfig'));
+            // FIX A3: 被单独熔断的策略要在列表里显式标出，并提供一键恢复。
+            const disabledAttr = config.disabled ? ' disabled' : '';
+            const disabledBadge = config.disabled
+                ? `<div class="stock-disabled" title="${escapeHtml(String(config.disabledReason || ''))}">${escapeHtml(I18n.t('auto.configDisabledBadge'))}</div>`
+                : '';
+            const resumeBtn = config.disabled
+                ? `<button class="btn-edit" data-action="resume">${resumeText}</button>`
+                : '';
             return `
-                <div class="auto-trade-stock-item ${dirClass}" data-idx="${index}">
+                <div class="auto-trade-stock-item ${dirClass}${disabledAttr}" data-idx="${index}">
                     <div class="auto-trade-stock-info">
                         <div class="stock-code">${nameEsc} (${codeEsc}) - ${dirText}</div>
                         <div class="stock-condition">${condEsc} | ${qtyLabel}: ${qtyEsc} | ${priceTypeText}</div>
+                        ${disabledBadge}
                     </div>
                     <div class="auto-trade-stock-actions">
+                        ${resumeBtn}
                         <button class="btn-edit" data-action="edit">${editText}</button>
                         <button class="btn-delete" data-action="delete">${delText}</button>
                     </div>
@@ -7759,8 +7821,10 @@ class StockSimulator {
             const idx = parseInt(item.dataset.idx, 10);
             const editBtn = item.querySelector('button[data-action="edit"]');
             const deleteBtn = item.querySelector('button[data-action="delete"]');
+            const resumeBtn = item.querySelector('button[data-action="resume"]');
             if (editBtn) editBtn.addEventListener('click', (e) => { e.stopPropagation(); this.editAutoTradeStock(idx); });
             if (deleteBtn) deleteBtn.addEventListener('click', (e) => { e.stopPropagation(); this.removeAutoTradeStock(idx); });
+            if (resumeBtn) resumeBtn.addEventListener('click', (e) => { e.stopPropagation(); this.resumeAutoTradeStock(idx); });
         });
     }
 
@@ -7781,7 +7845,7 @@ class StockSimulator {
     }
 
     startAutoTrade() {
-        const code = document.getElementById('auto-code').value;
+        // FIX A8: 删除未使用的 auto-code 读取（元素缺失时会直接抛 TypeError，且该值从未被用到）。
         // 检查是否有股票配置
         if (this.autoTrade.configs.length === 0) {
             alert(I18n.t('auto.requireStock'));
@@ -7797,12 +7861,8 @@ class StockSimulator {
         // 启动=新一轮运行：清零熔断计数（冷却时间 lastTradeTimes 仍保留，
         // 见 stopAutoTrade），否则上一轮残留的失败计数会让本轮很快再次自动暂停。
         this.autoTrade.consecutiveFailures = 0;
-        // P1-8 Fix: clear any pre-existing interval before starting a new one.
-        if (this.autoTrade.interval) {
-            clearInterval(this.autoTrade.interval);
-            this.autoTrade.interval = null;
-        }
-        this.autoTrade.interval = setInterval(() => this.checkAutoTradeCondition(), this.refreshRate);
+        // FIX A9: 统一走 restartAutoTradeTimer()，保证「先清后建」且频率始终等于当前 refreshRate。
+        this.restartAutoTradeTimer();
         
         // 保存自动交易状态到存档
         if (this.currentSave) {
@@ -7835,7 +7895,7 @@ class StockSimulator {
             this.autoTrade.consecutiveFailures = 0;
             // 重新启动定时器（如果不存在）
             if (!this.autoTrade.interval) {
-                this.autoTrade.interval = setInterval(() => this.checkAutoTradeCondition(), this.refreshRate);
+                this.restartAutoTradeTimer();
             }
         } else {
             // 如果暂停，清除定时器
@@ -7884,6 +7944,9 @@ class StockSimulator {
         this.autoTrade.paused = false;
         // 真正的停止才清零冷却时间（暂停/继续、加载存档都不应清零）
         this.autoTrade.lastTradeTimes = {};
+        // FIX A3: 停止时一并清空按策略失败计数与单策略熔断标记。
+        this.autoTrade.failureCounts = {};
+        this.autoTrade.configs.forEach(c => { c.disabled = false; c.disabledReason = ''; });
         
         // 保存自动交易状态到存档（保留配置）
         this.saveAutoTradeState();
@@ -7897,8 +7960,15 @@ class StockSimulator {
             return;
         }
 
+        // FIX A7: 旧实现在 profit / 止损止盈分支里直接解引用 this.currentSave.holdings。
+        // 当存档被其它标签页删除、或会话已拆除而定时器尚未清理时，会在定时器回调里抛
+        // TypeError 并中断本轮全部策略。这里统一做前置守卫。
+        if (!this.currentSave || !this.currentSave.holdings || !this.currentSave.settings) {
+            return;
+        }
+
         // P1 Fix: 游戏时间暂停时 updateMarket() 已冻结行情与游戏时间，自动交易必须
-        // 共用同一“游戏是否在运行”的不变量，否则会按真实时钟在冻结价格上持续买卖。
+        // 共用同一「游戏是否在运行」的不变量，否则会按真实时钟在冻结价格上持续买卖。
         // 时间跳过（skipMode）是调试快速推进，与 updateMarket 保持一致放行。
         if (this.gameTimePaused && !this.skipMode) {
             return;
@@ -7910,21 +7980,29 @@ class StockSimulator {
         }
 
         const now = Date.now();
+        // FIX A3: 失败计数按策略维度存放，旧的全局计数器会让「一个坏策略」拖垮全部策略。
+        const failureCounts = this.autoTrade.failureCounts || (this.autoTrade.failureCounts = {});
+        const maxFailures = this.autoTrade.maxConsecutiveFailures || 20;
+        let activeCount = 0;
 
         // 遍历所有股票配置
         this.autoTrade.configs.forEach(config => {
+            // FIX A3: 已被单独熔断的策略跳过，但不影响其它策略继续运行。
+            if (config.disabled) return;
+            activeCount++;
+
             const data = this.stockData.get(config.code);
             if (!data) return;
 
             const tradeKey = config.code + '-' + config.direction;
             const lastTradeTime = this.autoTrade.lastTradeTimes[tradeKey] || 0;
-            
+
             // 根据条件类型设置不同的冷却时间
             let cooldownTime = 5000; // 默认5秒
             if (config.conditionType === 'time') {
                 cooldownTime = 30000; // 时间间隔模式30秒
             }
-            
+
             // 防止重复交易：如果距离上次交易不到冷却时间，不执行
             if (now - lastTradeTime < cooldownTime) {
                 return;
@@ -7933,6 +8011,7 @@ class StockSimulator {
             let shouldTrade = false;
             const currentPrice = data.price;
             const change = ((currentPrice - data.prevClose) / data.prevClose * 100);
+            const holding = this.currentSave.holdings[config.code] || null;
 
             // 检查基础触发条件
             switch (config.conditionType) {
@@ -7949,17 +8028,23 @@ class StockSimulator {
                 case 'profit':
                     // 盈利目标模式：基于持仓成本的盈亏金额
                     if (config.direction === 'sell') {
-                        const holding = this.currentSave.holdings[config.code];
-                        if (holding) {
+                        if (holding && holding.quantity > 0) {
                             const pnlAmount = (currentPrice - holding.avgPrice) * holding.quantity;
-                            debugLog(`盈利目标检查: ${config.name}(${config.code}), 当前价格: ${currentPrice}, 买入均价: ${holding.avgPrice}, 持仓数量: ${holding.quantity}, 盈亏金额: ${pnlAmount.toFixed(2)}, 触发条件: ${config.conditionOperator} ${config.conditionValue}元, shouldTrade初始值: ${shouldTrade}`);
+                            debugLog(`盈利目标检查: ${config.name}(${config.code}), 当前价格: ${currentPrice}, 买入均价: ${holding.avgPrice}, 持仓数量: ${holding.quantity}, 盈亏金额: ${pnlAmount.toFixed(2)}, 触发条件: ${config.conditionOperator} ${config.conditionValue}元`);
+                            // FIX A2: 旧实现有两个错误 ——
+                            //   (1) 'equal' 完全没有分支，选「等于」的策略永远不触发；
+                            //   (2) 'below' 写成 pnlAmount <= -config.conditionValue，把用户输入取了反。
+                            //       用户填 -500 想表达「亏到 500 就卖」，实际变成 pnlAmount <= 500，几乎每 tick 都触发。
+                            // 现在三种运算符统一使用「用户输入的有符号阈值」，语义与价格/涨跌幅一致。
                             if (config.conditionOperator === 'above' && pnlAmount >= config.conditionValue) {
                                 shouldTrade = true;
-                                debugLog(`盈利目标触发: ${config.name} 盈亏金额${pnlAmount.toFixed(2)}元 >= ${config.conditionValue}元，触发卖出`);
-                            }
-                            else if (config.conditionOperator === 'below' && pnlAmount <= -config.conditionValue) {
+                            } else if (config.conditionOperator === 'below' && pnlAmount <= config.conditionValue) {
                                 shouldTrade = true;
-                                debugLog(`盈利目标触发: ${config.name} 盈亏金额${pnlAmount.toFixed(2)}元 <= -${config.conditionValue}元，触发卖出`);
+                            } else if (config.conditionOperator === 'equal' && Math.abs(pnlAmount - config.conditionValue) < 0.01) {
+                                shouldTrade = true;
+                            }
+                            if (shouldTrade) {
+                                debugLog(`盈利目标触发: ${config.name} 盈亏金额${pnlAmount.toFixed(2)}元 满足 ${config.conditionOperator} ${config.conditionValue}元，触发卖出`);
                             }
                         } else {
                             debugLog(`盈利目标检查失败: ${config.name} 没有持仓数据`);
@@ -7976,11 +8061,10 @@ class StockSimulator {
 
             // 检查止损止盈条件（卖出操作）
             if (config.direction === 'sell' && !shouldTrade) {
-                const holding = this.currentSave.holdings[config.code];
-                if (holding) {
+                if (holding && holding.quantity > 0) {
                     const pnlAmount = (currentPrice - holding.avgPrice) * holding.quantity;
                     debugLog(`止损止盈检查: ${config.name}, 当前盈亏金额=${pnlAmount.toFixed(2)}元, 止损设置=${config.stopLoss}元, 止盈设置=${config.takeProfit}元`);
-                    
+
                     // 检查止损（支持正负数输入）
                     if (config.stopLoss !== 0) {
                         // 统一转换为正数阈值进行比较
@@ -7990,7 +8074,7 @@ class StockSimulator {
                             shouldTrade = true;
                         }
                     }
-                    
+
                     // 检查止盈
                     if (config.takeProfit > 0 && pnlAmount >= config.takeProfit) {
                         debugLog(`止盈触发: ${config.name} 盈利金额${pnlAmount.toFixed(2)}元 >= ${config.takeProfit}元，触发卖出`);
@@ -7999,14 +8083,17 @@ class StockSimulator {
                 } else {
                     debugLog(`止损止盈检查跳过: ${config.name} 没有持仓数据`);
                 }
-            } else if (config.direction === 'sell') {
-                debugLog(`止损止盈检查跳过: ${config.name} 已有基础触发条件或不是卖出操作, shouldTrade=${shouldTrade}`);
             }
 
             if (shouldTrade) {
                 this.executeAutoTrade(config);
             }
         });
+
+        // FIX A3: 只有当「全部策略都被单独熔断」时才整体暂停，并给出明确提示。
+        if (this.autoTrade.configs.length > 0 && activeCount === 0) {
+            this.pauseAutoTradeInternal('allDisabled');
+        }
     }
 
     executeAutoTrade(config) {
@@ -8025,7 +8112,7 @@ class StockSimulator {
         const data = this.stockData.get(config.code);
         if (!data) {
             debugLog(`交易失败: 无法获取股票数据 ${config.code}`);
-            this.addAutoTradeRecord(false, 0, I18n.t('auto.noStockData'), 0, config);
+            this.autoTradeFail(I18n.t('auto.noStockData'), config);
             return;
         }
 
@@ -8035,12 +8122,12 @@ class StockSimulator {
         const tradeUnit = (this.currentSave.settings && this.currentSave.settings.tradeUnit) || 1;
         if (!Number.isInteger(config.quantity) || config.quantity <= 0) {
             debugLog(`交易失败: 数量无效 ${config.quantity}`);
-            this.addAutoTradeRecord(false, 0, I18n.t('auto.invalidQuantityMsg'), 0, config);
+            this.autoTradeFail(I18n.t('auto.invalidQuantityMsg'), config);
             return;
         }
         if (config.quantity % tradeUnit !== 0) {
             debugLog(`交易失败: 数量 ${config.quantity} 不是交易单位 ${tradeUnit} 的整数倍`);
-            this.addAutoTradeRecord(false, 0, I18n.t('trade.invalidQuantityUnit', { unit: tradeUnit }), 0, config);
+            this.autoTradeFail(I18n.t('trade.invalidQuantityUnit', { unit: tradeUnit }), config);
             return;
         }
 
@@ -8052,14 +8139,14 @@ class StockSimulator {
 
         if (!Number.isFinite(orderPrice) || orderPrice <= 0) {
             debugLog(`交易失败: 价格无效 ${orderPrice}`);
-            this.addAutoTradeRecord(false, 0, I18n.t('auto.invalidPrice'), 0, config);
+            this.autoTradeFail(I18n.t('auto.invalidPrice'), config);
             return;
         }
 
         // 熔断状态检查
         if (this.limitManager.isCircuitBreakerActive(config.code)) {
             debugLog(`交易失败: ${config.name} 处于熔断状态`);
-            this.addAutoTradeRecord(false, 0, I18n.t('auto.circuitBreakerActive'), 0, config);
+            this.autoTradeSkip(I18n.t('auto.circuitBreakerActive'), config);
             return;
         }
 
@@ -8068,12 +8155,12 @@ class StockSimulator {
         const limitDownPrice = this.limitManager.calculateLimitDownPrice(data.prevClose);
         if (orderPrice > limitUpPrice) {
             debugLog(`交易失败: 委托价 ${orderPrice} 超过涨停价 ${limitUpPrice.toFixed(2)}`);
-            this.addAutoTradeRecord(false, 0, I18n.t('trade.priceAboveLimitUp', { price: limitUpPrice.toFixed(2) }), 0, config);
+            this.autoTradeFail(I18n.t('trade.priceAboveLimitUp', { price: limitUpPrice.toFixed(2) }), config);
             return;
         }
         if (orderPrice < limitDownPrice) {
             debugLog(`交易失败: 委托价 ${orderPrice} 低于跌停价 ${limitDownPrice.toFixed(2)}`);
-            this.addAutoTradeRecord(false, 0, I18n.t('trade.priceBelowLimitDown', { price: limitDownPrice.toFixed(2) }), 0, config);
+            this.autoTradeFail(I18n.t('trade.priceBelowLimitDown', { price: limitDownPrice.toFixed(2) }), config);
             return;
         }
 
@@ -8084,12 +8171,12 @@ class StockSimulator {
             if (config.direction === 'buy') {
                 if (data.price > orderPrice + 1e-9) {
                     debugLog(`限价买入未成交: 市价 ${data.price} 高于限价 ${orderPrice}`);
-                    this.addAutoTradeRecord(false, 0, I18n.t('trade.limitBuyNotFilled', { price: data.price.toFixed(2), limit: orderPrice.toFixed(2) }), 0, config);
+                    this.autoTradeSkip(I18n.t('trade.limitBuyNotFilled', { price: data.price.toFixed(2), limit: orderPrice.toFixed(2) }), config);
                     return;
                 }
             } else if (data.price < orderPrice - 1e-9) {
                 debugLog(`限价卖出未成交: 市价 ${data.price} 低于限价 ${orderPrice}`);
-                this.addAutoTradeRecord(false, 0, I18n.t('trade.limitSellNotFilled', { price: data.price.toFixed(2), limit: orderPrice.toFixed(2) }), 0, config);
+                this.autoTradeSkip(I18n.t('trade.limitSellNotFilled', { price: data.price.toFixed(2), limit: orderPrice.toFixed(2) }), config);
                 return;
             }
             price = this.limitManager.roundToTick(data.price);
@@ -8108,13 +8195,13 @@ class StockSimulator {
         const upperBound = data.price * (1 + MAX_PRICE_DEVIATION);
         if (orderPrice < lowerBound || orderPrice > upperBound) {
             debugLog(`交易失败: 委托价 ${orderPrice} 与市价 ${data.price.toFixed(2)} 偏离超过${MAX_PRICE_DEVIATION * 100}%`);
-            this.addAutoTradeRecord(false, 0, I18n.t('auto.priceDeviationExceeded', { percent: MAX_PRICE_DEVIATION * 100 }), 0, config);
+            this.autoTradeFail(I18n.t('auto.priceDeviationExceeded', { percent: MAX_PRICE_DEVIATION * 100 }), config);
             return;
         }
 
         if (config.maxAmount && amount > config.maxAmount) {
             debugLog(`交易失败: 超过单次最大金额限制 ${config.maxAmount}`);
-            this.addAutoTradeRecord(false, 0, I18n.t('auto.exceedMaxAmount'), 0, config);
+            this.autoTradeFail(I18n.t('auto.exceedMaxAmount'), config);
             return;
         }
 
@@ -8127,7 +8214,7 @@ class StockSimulator {
         if (config.direction === 'buy') {
             const totalCost = amount + fee;
             if (totalCost > this.currentSave.fund) {
-                this.addAutoTradeRecord(false, 0, I18n.t('trade.insufficientFund'), 0, config);
+                this.autoTradeSkip(I18n.t('trade.insufficientFund'), config);
                 return;
             }
 
@@ -8173,7 +8260,7 @@ class StockSimulator {
             
             if (!holding || holding.quantity < config.quantity) {
                 debugLog(`卖出失败: 持仓不足, 当前持仓=${holding?.quantity || 0}, 需要卖出=${config.quantity}`);
-                this.addAutoTradeRecord(false, 0, I18n.t('auto.insufficientHolding'), 0, config);
+                this.autoTradeSkip(I18n.t('auto.insufficientHolding'), config);
                 return;
             }
 
@@ -8183,7 +8270,7 @@ class StockSimulator {
                 debugLog(`T+1检查: 总持仓=${holding.quantity}, 当日买入=${dayTrades.buy}, 可卖数量=${availableQty}`);
                 if (config.quantity > availableQty) {
                     debugLog(`卖出失败: T+1规则限制, 可卖数量=${availableQty}, 需要卖出=${config.quantity}`);
-                    this.addAutoTradeRecord(false, 0, I18n.t('auto.t1Blocked'), 0, config);
+                    this.autoTradeSkip(I18n.t('auto.t1Blocked'), config);
                     return;
                 }
             }
@@ -8285,7 +8372,7 @@ class StockSimulator {
         }));
     }
 
-    addAutoTradeRecord(success, amount, message, pnl = 0, config = null, holding = null, currentPrice = 0) {
+    addAutoTradeRecord(success, amount, message, pnl = 0, config = null, holding = null, currentPrice = 0, options = null) {
         const record = {
             // #24 Fix: unique id so a multi-tab merge never collapses two identical log lines.
             id: (Crypto && Crypto.uuid) ? Crypto.uuid() : ('a-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10)),
@@ -8310,33 +8397,203 @@ class StockSimulator {
             this.autoTrade.records = this.autoTrade.records.slice(0, 50);
         }
 
+        // FIX A5: 记录里此前没有保存 conditionOperator，渲染时只能硬编码
+        // (profit ? 'above' : 'equal')，导致「交易记录」页显示的触发条件与用户实际配置不符。
+        record.conditionOperator = config?.conditionOperator || '';
+
         // P2-6 Fix: only a successful trade increments totalTrades; failures feed a
         // separate consecutive-failure breaker instead.
         if (success) {
             this.autoTrade.stats.totalTrades = (this.autoTrade.stats.totalTrades || 0) + 1;
-            this.autoTrade.stats.successTrades++;
-            this.autoTrade.stats.totalPnl += pnl;
+            this.autoTrade.stats.successTrades = (this.autoTrade.stats.successTrades || 0) + 1;
+            this.autoTrade.stats.totalPnl = round2((this.autoTrade.stats.totalPnl || 0) + pnl);
             this.autoTrade.consecutiveFailures = 0;
-        } else {
-            this.autoTrade.stats.failedTrades++;
-            this.autoTrade.consecutiveFailures = (this.autoTrade.consecutiveFailures || 0) + 1;
-            const maxFailures = this.autoTrade.maxConsecutiveFailures || 20;
-            if (this.autoTrade.consecutiveFailures >= maxFailures && this.autoTrade.enabled) {
-                if (this.autoTrade.interval) {
-                    clearInterval(this.autoTrade.interval);
-                    this.autoTrade.interval = null;
+            if (config) {
+                const key = config.code + '-' + config.direction;
+                if (this.autoTrade.failureCounts) this.autoTrade.failureCounts[key] = 0;
+                // FIX A3: 策略一旦成功成交，自动解除单独熔断。
+                if (config.disabled) {
+                    config.disabled = false;
+                    config.disabledReason = '';
+                    this.renderAutoTradeStockList();
                 }
-                this.autoTrade.paused = true;
-                this.showNotification(I18n.t('auto.failureLimitNotice', { max: maxFailures }), 'warning');
-                // Bug fix: the breaker flipped the paused flag internally but the status
-                // text / indicator / pause button kept showing "running", so clicking
-                // "暂停" actually resumed. Re-render the status right after tripping.
-                this.updateAutoTradeStatus();
+            }
+        } else {
+            this.autoTrade.stats.failedTrades = (this.autoTrade.stats.failedTrades || 0) + 1;
+
+            // FIX A4: skip = 「行情状态暂不满足」(资金不足/无持仓/T+1/限价未成交/熔断)，
+            // 属于策略正常空转，不应计入失败熔断。旧实现把它们和「配置错误」混在一起，
+            // 于是一个「每 30 秒卖出但没持仓」的定时策略会在 10 分钟内把整个自动交易静默暂停。
+            const isSkip = !!(options && options.skip);
+
+            if (!isSkip && config) {
+                const key = config.code + '-' + config.direction;
+                const counts = this.autoTrade.failureCounts || (this.autoTrade.failureCounts = {});
+                counts[key] = (counts[key] || 0) + 1;
+                this.autoTrade.consecutiveFailures = (this.autoTrade.consecutiveFailures || 0) + 1;
+
+                const maxFailures = this.autoTrade.maxConsecutiveFailures || 20;
+                // FIX A3: 只熔断出错的那一条策略，不再整体暂停。
+                if (counts[key] >= maxFailures && this.autoTrade.enabled && !config.disabled) {
+                    config.disabled = true;
+                    config.disabledReason = message;
+                    counts[key] = 0;
+                    this.showNotification(I18n.t('auto.configDisabledNotice', {
+                        name: config.name, max: maxFailures
+                    }), 'warning');
+                    this.renderAutoTradeStockList();
+                }
             }
         }
 
         this.updateAutoTradeStats();
+
+        // FIX A6: 旧实现在这里无条件调用 saveAutoTradeState() -> saveUsers()，
+        // 也就是把「全部账号 + 全部存档」重新 XOR+Base64 加密后整体写 localStorage。
+        // 一个每 tick 都失败的策略会造成每秒多次全量写盘(卡顿)，存档缺失时还会刷错误通知。
+        // 现在: 成功成交立即落盘；失败/跳过只标脏，由 2 秒节流统一落盘。
+        if (success) {
+            this.saveAutoTradeState();
+        } else {
+            this.scheduleAutoTradeSave();
+        }
+    }
+
+    // FIX A4: 语义化的两个入口，避免在每个失败分支重复传 flag。
+    autoTradeSkip(message, config) {
+        this.addAutoTradeRecord(false, 0, message, 0, config, null, 0, { skip: true });
+    }
+
+    autoTradeFail(message, config) {
+        this.addAutoTradeRecord(false, 0, message, 0, config);
+    }
+
+    // FIX A6: 节流落盘(2 秒)，与行情自动存档的节奏保持一致。
+    scheduleAutoTradeSave() {
+        this.autoTrade._dirty = true;
+        if (this.autoTrade._saveTimer) return;
+        this.autoTrade._saveTimer = setTimeout(() => {
+            this.autoTrade._saveTimer = null;
+            if (!this.autoTrade._dirty) return;
+            this.autoTrade._dirty = false;
+            if (this.currentSave && this.currentUser) this.saveAutoTradeState();
+        }, 2000);
+    }
+
+    // FIX A9: 统一的定时器重建入口 —— 先清后建，频率始终取当前 refreshRate。
+    restartAutoTradeTimer() {
+        if (this.autoTrade.interval) {
+            clearInterval(this.autoTrade.interval);
+            this.autoTrade.interval = null;
+        }
+        if (this.autoTrade.enabled && !this.autoTrade.paused && this.autoTrade.configs.length > 0) {
+            const rate = Number.isFinite(this.refreshRate) && this.refreshRate > 0 ? this.refreshRate : 3000;
+            this.autoTrade.interval = setInterval(() => this.checkAutoTradeCondition(), rate);
+        }
+    }
+
+    // FIX A3: 整体暂停的内部入口(供熔断兜底与外部调用复用)，不弹 confirm。
+    pauseAutoTradeInternal(reason) {
+        if (!this.autoTrade.enabled || this.autoTrade.paused) return;
+        if (this.autoTrade.interval) {
+            clearInterval(this.autoTrade.interval);
+            this.autoTrade.interval = null;
+        }
+        this.autoTrade.paused = true;
+        this.autoTrade.consecutiveFailures = 0;
+        this.showNotification(
+            reason === 'allDisabled' ? I18n.t('auto.allConfigsDisabled') : I18n.t('auto.paused'),
+            'warning'
+        );
+        this.updateAutoTradeStatus();
         this.saveAutoTradeState();
+    }
+
+    // FIX A1: 读取风控三项输入，空白项视为 0(不限制)。
+    readRiskControlInputs() {
+        const read = (id) => {
+            const el = document.getElementById(id);
+            if (!el) return { blank: true, value: 0 };
+            const raw = el.value;
+            const blank = raw === null || String(raw).trim() === '';
+            const num = Number(raw);
+            return { blank, value: blank || !Number.isFinite(num) ? 0 : num };
+        };
+        const sl = read('auto-stop-loss');
+        const tp = read('auto-take-profit');
+        const ma = read('auto-max-amount');
+        return {
+            stopLoss: sl.blank ? 0 : sl.value,
+            takeProfit: (!tp.blank && tp.value > 0) ? tp.value : 0,
+            maxAmount: (!ma.blank && ma.value > 0) ? ma.value : 0,
+            allBlank: sl.blank && tp.blank && ma.blank
+        };
+    }
+
+    // FIX A1: 正在编辑某条策略时，风控输入实时写回该策略。
+    onRiskControlInput() {
+        const idx = this.autoTrade.editingIndex;
+        if (idx === null || idx === undefined) return;
+        const config = this.autoTrade.configs[idx];
+        if (!config) return;
+        const risk = this.readRiskControlInputs();
+        config.stopLoss = risk.stopLoss;
+        config.takeProfit = risk.takeProfit;
+        config.maxAmount = risk.maxAmount;
+        this.renderAutoTradeStockList();
+        this.scheduleAutoTradeSave();
+    }
+
+    // FIX A1: 「应用到全部策略」—— 批量把风控页的当前值下发到所有已添加的策略。
+    applyRiskControlToAll() {
+        if (!this.currentSave) {
+            this.showNotification(I18n.t('auto.saveFailedNoSave'), 'error');
+            return;
+        }
+        if (this.autoTrade.configs.length === 0) {
+            this.showNotification(I18n.t('auto.requireStock'), 'warning');
+            return;
+        }
+        const risk = this.readRiskControlInputs();
+        if (risk.allBlank) {
+            this.showNotification(I18n.t('auto.riskAllBlank'), 'warning');
+            return;
+        }
+        this.autoTrade.configs.forEach(config => {
+            config.stopLoss = risk.stopLoss;
+            config.takeProfit = risk.takeProfit;
+            config.maxAmount = risk.maxAmount;
+            // 下发新风控的同时解除该策略的单独熔断，让用户能「改完即恢复」。
+            config.disabled = false;
+            config.disabledReason = '';
+        });
+        this.autoTrade.failureCounts = {};
+        this.renderAutoTradeStockList();
+        this.saveAutoTradeState();
+        this.showNotification(I18n.t('auto.riskApplied', { count: this.autoTrade.configs.length }));
+    }
+
+    // FIX A2/A3/A6: 归一化自动交易运行期状态。载入存档 / 跨标签页合并后调用。
+    normalizeAutoTradeState() {
+        if (!this.autoTrade) return;
+        // FIX A3/A6: 补齐新增的运行期字段(旧存档没有)。
+        if (!this.autoTrade.failureCounts || typeof this.autoTrade.failureCounts !== 'object') {
+            this.autoTrade.failureCounts = {};
+        }
+        this.autoTrade._dirty = false;
+        this.autoTrade._saveTimer = null;
+        if (!Array.isArray(this.autoTrade.configs)) this.autoTrade.configs = [];
+        // FIX A2: 旧存档里 profit + below 的条件值是按「取反」语义存的(pnl <= -value)，
+        // 升级后统一为有符号阈值(pnl <= value)，因此正数需要翻成负数才能保持用户
+        // 原本的意图(亏损到该金额即卖出)。已经是负数的保持不变。
+        this.autoTrade.configs.forEach(c => {
+            if (!c || typeof c !== 'object') return;
+            if (c.conditionType === 'profit' && c.conditionOperator === 'below'
+                && Number.isFinite(Number(c.conditionValue)) && Number(c.conditionValue) > 0) {
+                c.conditionValue = -Math.abs(Number(c.conditionValue));
+            }
+            if (typeof c.disabled !== 'boolean') { c.disabled = false; c.disabledReason = ''; }
+        });
     }
 
     updateAutoTradeStatus() {
@@ -8404,9 +8661,11 @@ class StockSimulator {
                 }
 
                 if (record.conditionType) {
+                    // FIX A5: 使用记录中真实保存的 conditionOperator；
+                    // 旧记录(升级前产生的)没有该字段，回退到 above 而不是硬编码 equal。
                     const conditionText = this.getConditionText({
                         conditionType: record.conditionType,
-                        conditionOperator: record.conditionType === 'profit' ? 'above' : 'equal',
+                        conditionOperator: record.conditionOperator || 'above',
                         conditionValue: record.conditionValue
                     });
                     detailsHtml += `<div class="condition-info">${escapeHtml(I18n.t('auto.conditionTriggerLabel'))}: ${escapeHtml(conditionText)}</div>`;

@@ -5,13 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes">
     <title>股市模拟器 - 纯娱乐版</title>
     <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="ui.css">
 </head>
 <body>
     <div id="app">
         <!-- 登录/注册界面 -->
         <div id="auth-screen" class="screen active">
             <div class="auth-container">
-                <h1><span class="logo-icon">📈</span><span class="logo-text" data-i18n="app.title">股市模拟器</span></h1>
+                <h1><span class="logo-icon" aria-hidden="true"></span><span class="logo-text" data-i18n="app.title">股市模拟器</span></h1>
                 <p class="subtitle" data-i18n="app.subtitle">纯娱乐 · 零压力 · 模拟炒股</p>
                 
                 <!-- 登录页右上角语言切换按钮 -->
@@ -150,7 +151,7 @@
         <div id="main-screen" class="screen">
             <!-- 顶部导航 -->
             <header class="main-header">
-                <div class="logo"><span class="logo-icon">📈</span><span class="logo-text" data-i18n="app.title">股市模拟器</span></div>
+                <div class="logo"><span class="logo-icon" aria-hidden="true"></span><span class="logo-text" data-i18n="app.title">股市模拟器</span></div>
                 <nav class="main-nav">
                     <button class="nav-btn active" data-page="market" data-i18n="nav.market">行情</button>
                     <button class="nav-btn" data-page="trade" data-i18n="nav.trade">交易</button>
@@ -773,5 +774,6 @@
     <script src="locales/en-US.js"></script>
     <script src="i18n.js"></script>
     <script src="game.js"></script>
+    <script src="ui.js"></script>
 </body>
 </html>

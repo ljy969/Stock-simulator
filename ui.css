@@ -1,0 +1,240 @@
+/* ui.css：视觉层，加载于 styles.css 之后。只负责外观与布局，不含业务逻辑。 */
+@font-face { font-family: 'Barlow Semi Condensed'; font-weight: 500; font-display: swap; src: url('fonts/barlow-semi-condensed-latin-500-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Barlow Semi Condensed'; font-weight: 600; font-display: swap; src: url('fonts/barlow-semi-condensed-latin-600-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Barlow Semi Condensed'; font-weight: 700; font-display: swap; src: url('fonts/barlow-semi-condensed-latin-700-normal.woff2') format('woff2'); }
+
+/* ---------- 主题变量 ---------- */
+:root {
+    --bg-primary: #111824; --bg-secondary: #18212f; --bg-tertiary: #222d3e; --border-color: #2d3a4e;
+    --text-primary: #e7ebf2; --text-secondary: #94a1b6;
+    --primary-color: #e6b052; --primary-hover: #f0c06b; --on-primary: #1d1503;
+    --up-color: #ff5d55; --down-color: #25b583;
+    --danger-color: #d93a35; --success-color: #12805a; --warning-color: #e6b052;
+    --grid-color: rgba(148, 161, 182, .16); --selection-fill: rgba(230, 176, 82, .18);
+    --num: 'Barlow Semi Condensed', -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    --radius: 6px;
+}
+body.light-theme {
+    --bg-primary: #e9edf2; --bg-secondary: #ffffff; --bg-tertiary: #f1f4f8; --border-color: #d5dce6;
+    --text-primary: #172133; --text-secondary: #56647a;
+    --primary-color: #8a5a06; --primary-hover: #6f4804; --on-primary: #ffffff;
+    --up-color: #cf2a27; --down-color: #087a53; --warning-color: #8a5a06;
+    --grid-color: rgba(86, 100, 122, .16); --selection-fill: rgba(138, 90, 6, .14);
+}
+body.festival-theme {
+    --bg-primary: #220c1c; --bg-secondary: #32132a; --bg-tertiary: #461d3a; --border-color: #63304f;
+    --text-primary: #fff2e2; --text-secondary: #d3aabb;
+    --primary-color: #ffcb52; --primary-hover: #ffd978; --on-primary: #2b1500;
+    --up-color: #ff6b5c; --down-color: #3ccb94;
+}
+
+body { font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', sans-serif; line-height: 1.5; }
+button, input, select { font-family: inherit; }
+:focus-visible { outline: 2px solid var(--primary-color) !important; outline-offset: 2px; }
+
+/* 数字统一使用窄体等宽数字 */
+.price, .change, .volume-change, .stock-item-price, .stock-item-change, .stock-item-volume, .quote-item span:not(:first-child),
+.summary-card .value, .stat-value, .holdings-table td, .records-table td, .market-time-info .time, .portfolio-time,
+.holding-qty, .form-row input[type="number"], .info-row b, .stock-item-info .code, #detail-code {
+    font-family: var(--num); font-variant-numeric: tabular-nums;
+}
+
+/* 标志：两根 K 线 */
+.logo-icon, .auth-container h1 .logo-icon {
+    display: inline-block; width: 22px; height: 26px; flex: none; animation: none; filter: none;
+    background:
+        linear-gradient(var(--up-color), var(--up-color)) 4px 1px / 2px 22px no-repeat,
+        linear-gradient(var(--up-color), var(--up-color)) 1px 5px / 8px 13px no-repeat,
+        linear-gradient(var(--down-color), var(--down-color)) 16px 6px / 2px 20px no-repeat,
+        linear-gradient(var(--down-color), var(--down-color)) 13px 11px / 8px 10px no-repeat;
+}
+.logo-text, .auth-container h1 .logo-text { background: none; -webkit-text-fill-color: currentColor; color: var(--text-primary); animation: none; }
+
+/* ---------- 登录 ---------- */
+#auth-screen {
+    background: var(--bg-primary) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 300' preserveAspectRatio='xMidYMax slice'%3E%3Cg opacity='.2' stroke-width='2'%3E%3Cg fill='%23ff5d55' stroke='%23ff5d55'%3E%3Cpath d='M30 190V290M150 165V245M210 130V225M330 140V235M450 120V210M510 85V180M690 110V205M750 80V170M870 85V180M990 55V150M1050 30V125M1170 20V110'/%3E%3Cpath d='M15 215h30v55H15zM135 185h30v45h-30zM195 150h30v55h-30zM315 165h30v45h-30zM435 140h30v50h-30zM495 105h30v55h-30zM675 130h30v55h-30zM735 100h30v50h-30zM855 105h30v55h-30zM975 75h30v55h-30zM1035 50h30v55h-30zM1155 38h30v52h-30z'/%3E%3C/g%3E%3Cg fill='%2325b583' stroke='%2325b583'%3E%3Cpath d='M90 185V270M270 140V240M390 125V225M570 90V200M630 120V225M810 75V185M930 80V185M1110 30V140'/%3E%3Cpath d='M75 210h30v40H75zM255 155h30v60h-30zM375 150h30v50h-30zM555 112h30v62h-30zM615 145h30v55h-30zM795 100h30v60h-30zM915 105h30v55h-30zM1095 55h30v60h-30z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E") bottom center / max(100%, 900px) auto no-repeat;
+    overflow-y: auto;
+}
+.auth-container { max-width: 400px; padding: 60px 36px 32px; text-align: left; margin: auto;
+    background: var(--bg-secondary); border: 1px solid var(--border-color); border-top: 3px solid var(--primary-color);
+    border-radius: 10px; box-shadow: 0 24px 60px rgba(0,0,0,.28); backdrop-filter: none; }
+.auth-container::before, .auth-form .btn-primary::before { display: none; }
+.auth-container h1 { justify-content: flex-start; font-size: 22px; font-weight: 800; letter-spacing: .02em; margin-bottom: 6px; padding-right: 0; white-space: nowrap; gap: 8px; }
+.subtitle { margin-bottom: 24px; letter-spacing: 0; font-size: 14px; }
+.auth-tabs { background: none; border: 0; border-bottom: 1px solid var(--border-color); border-radius: 0; padding: 0; gap: 24px; }
+.auth-tabs .tab-btn { flex: none; padding: 8px 0 10px; border-radius: 0; margin-bottom: -1px; border-bottom: 2px solid transparent; }
+.auth-tabs .tab-btn.active, .auth-tabs .tab-btn:hover { background: none; box-shadow: none; color: var(--text-primary); }
+.auth-tabs .tab-btn.active { border-bottom-color: var(--primary-color); }
+.auth-form input, .auth-form input:hover, .auth-form input:focus { background-color: var(--bg-primary); border-radius: var(--radius); box-shadow: none; padding-top: 13px; padding-bottom: 13px; }
+.auth-form input { border-color: var(--border-color); margin-bottom: 12px; }
+.auth-form .btn-primary { background: var(--primary-color); color: var(--on-primary); border-radius: var(--radius); box-shadow: none; padding: 13px; }
+.auth-form .btn-primary:hover { background: var(--primary-hover); box-shadow: none; transform: none; }
+#auth-lang-toggle { position: absolute; top: 20px; right: 20px; width: auto; min-width: 58px; height: 30px; padding: 0 8px; font-size: 0; z-index: 2; }
+#auth-lang-toggle::before { content: '中 / EN'; font-size: 12px; }
+
+/* ---------- 通用控件 ---------- */
+.btn-primary { background: var(--primary-color); color: var(--on-primary); border: 1px solid transparent; border-radius: var(--radius); font-weight: 600; }
+.btn-primary:hover { background: var(--primary-hover); }
+.btn-secondary, .btn-watchlist, .btn-warning, .btn-danger, .icon-btn, .chart-btn, .quantity-btns button, .trade-tab,
+.save-actions button, .detail-actions button, .form-row input, .form-row select, .search-box input, .info-row, .form-tip { border-radius: var(--radius); }
+.form-row select, #input-prompt-field { background: var(--bg-tertiary); color: var(--text-primary); border: 1px solid var(--border-color); }
+.icon-btn { width: 36px; height: 36px; color: var(--text-primary); }
+button:disabled { opacity: .45; cursor: not-allowed; }
+
+/* 顶栏图标（原 emoji 由脚本写入，这里以线性图标覆盖显示） */
+#theme-toggle, #settings-btn { font-size: 0; display: inline-grid; place-items: center; }
+#theme-toggle::before, #settings-btn::before { content: ''; width: 18px; height: 18px; background: currentColor; -webkit-mask: var(--icon) center / contain no-repeat; mask: var(--icon) center / contain no-repeat; }
+#theme-toggle { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11z'/%3E%3C/svg%3E"); }
+body.light-theme #theme-toggle { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='4'/%3E%3Cpath d='M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2'/%3E%3C/svg%3E"); }
+body.festival-theme #theme-toggle { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2l2.2 7.8L22 12l-7.8 2.2L12 22l-2.2-7.8L2 12l7.8-2.2z'/%3E%3C/svg%3E"); }
+#settings-btn { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M4 7h9M19 7h1M4 17h1M11 17h9'/%3E%3Ccircle cx='16' cy='7' r='2.5'/%3E%3Ccircle cx='8' cy='17' r='2.5'/%3E%3C/svg%3E"); }
+
+/* ---------- 顶栏 ---------- */
+.main-header { height: 58px; padding: 0 20px; gap: 24px; justify-content: flex-start; }
+.logo { font-size: 17px; font-weight: 800; white-space: nowrap; }
+.main-nav { align-self: stretch; gap: 4px; }
+.nav-btn { border-radius: 0; padding: 0 16px; border-bottom: 3px solid transparent; border-top: 3px solid transparent; white-space: nowrap; }
+.nav-btn:hover { background: none; color: var(--text-primary); }
+.nav-btn.active, .nav-btn.active:hover { background: none; color: var(--text-primary); font-weight: 600; border-bottom-color: var(--primary-color); }
+.header-actions { margin-left: auto; }
+.page { padding: 14px 16px; }
+
+/* ---------- 行情：股票列表 ---------- */
+.market-container { gap: 12px; min-height: calc(100vh - 86px); }
+.market-sidebar, .market-main, .trade-panel, .trade-holdings, .summary-card, .portfolio-holdings, .portfolio-records,
+.profile-header, .achievements-section { border-radius: 8px; }
+.market-sidebar { width: 300px; min-width: 270px; max-height: calc(100vh - 86px); }
+.search-box { padding: 10px 10px 2px; border: 0; }
+.search-box input { padding: 9px 12px; }
+.market-sidebar-actions { padding: 0 10px 8px; }
+.stock-list-header { padding: 7px 12px 7px 9px; font-size: 12px; background: var(--bg-tertiary); }
+.stock-item { padding: 8px 12px 8px 9px; border-left: 3px solid transparent; border-bottom-color: var(--grid-color); align-items: center; transition: background .12s; }
+.stock-item:hover { background: var(--bg-tertiary); }
+.stock-item.active { background: var(--bg-tertiary); border-left-color: var(--primary-color); }
+.stock-item-info .name { font-size: 14px; margin: 0; }
+.stock-item-info .code { font-size: 12px; }
+.stock-item-price, .stock-item-change { font-size: 17px; font-weight: 600; }
+.stock-item-price { text-align: right; padding-right: 6px; }
+
+/* ---------- 行情：个股 ---------- */
+.market-main { padding: 16px; max-height: calc(100vh - 86px); }
+.stock-detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.detail-header { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "name price time" "rail rail rail"; column-gap: 32px; row-gap: 12px; margin: 0; padding-bottom: 12px; }
+.stock-info { grid-area: name; min-width: 0; }
+.stock-info h2 { font-size: 26px; font-weight: 800; margin: 0; line-height: 1.25; }
+.stock-price { grid-area: price; display: flex; align-items: flex-end; gap: 12px; }
+.stock-price > .price { font-size: 52px; line-height: 1; font-weight: 700; }
+.price-change-container { margin: 0 0 3px; align-items: flex-start; gap: 0; }
+.change { font-size: 19px; font-weight: 600; }
+.market-time-info { grid-area: time; margin: 0; justify-content: center; }
+.market-time-info .time { color: var(--text-primary); font-size: 22px; font-weight: 600; }
+.market-time-info .status, .market-time-info .status.early, .market-time-info .status.late, .market-time-info .status.afternoon, .market-time-info .status.paused { background: var(--bg-tertiary); color: var(--text-secondary); border-radius: 3px; }
+
+/* 涨跌停标尺：本界面的视觉重点 */
+.limit-price-info { grid-area: rail; display: grid; grid-template-columns: auto minmax(80px, 1fr) auto; align-items: center; gap: 14px; margin: 0; font-size: 13px; color: var(--text-secondary); }
+.limit-price-info > span { white-space: nowrap; }
+.limit-price-info > span:first-child { order: 3; }
+.limit-price-info > span:nth-child(2) { order: 1; }
+.limit-price-info .price { display: inline; font-size: 17px; font-weight: 600; }
+.limit-price-info .price.up { color: var(--up-color); }
+.limit-price-info .price.down { color: var(--down-color); }
+.limit-rail { order: 2; position: relative; height: 8px; border-radius: 4px; background: var(--bg-tertiary); --pos: 50%; }
+.limit-rail-fill { position: absolute; inset-block: 0; left: min(50%, var(--pos)); width: max(calc(var(--pos) - 50%), calc(50% - var(--pos))); background: var(--down-color); transition: left .35s, width .35s; }
+.limit-rail[data-dir="up"] .limit-rail-fill { background: var(--up-color); }
+.limit-rail::before { content: ''; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--text-secondary); }
+.limit-rail-mark { position: absolute; left: var(--pos); top: -4px; width: 4px; height: 16px; margin-left: -2px; border-radius: 2px; background: var(--text-primary); transition: left .35s; }
+
+.detail-chart { margin: 0; height: 480px; border: 1px solid var(--border-color); border-radius: var(--radius); }
+.chart-toolbar { padding: 6px 8px; }
+.chart-btn { background: transparent; }
+.chart-hint { text-align: right; }
+.chart-container { flex: 1 1 0; min-height: 0; max-height: none; }
+.volume-chart-container { flex: 0 0 96px; min-height: 0; }
+#kline-canvas, #volume-canvas { position: absolute; inset: 0; display: block; }
+
+/* 五档盘口：挂单量深度条由 ui.js 写入 --depth */
+.detail-quote { flex-direction: column; gap: 0; margin: 0; }
+.quote-col + .quote-col { border-top: 2px solid var(--border-color); margin-top: 4px; padding-top: 4px; }
+.quote-item { display: grid; grid-template-columns: 1fr 1.2fr 1fr; align-items: center; padding: 3px 8px; border: 0; font-size: 13px; --depth: 0%; --tone: var(--down-color);
+    background: linear-gradient(to left, color-mix(in srgb, var(--tone) 18%, transparent) var(--depth), transparent var(--depth)); }
+.quote-col:last-child .quote-item { --tone: var(--up-color); }
+.quote-item span:not(:first-child) { text-align: right; font-size: 15px; }
+.quote-item .price { display: block; font-size: 16px; font-weight: 600; }
+.detail-actions { gap: 8px; }
+.detail-actions button { padding: 11px; margin: 0; font-weight: 700; }
+.btn-buy, .trade-tab.active[data-trade="buy"] { background: var(--danger-color); color: #fff; }
+.btn-sell, .trade-tab.active[data-trade="sell"] { background: var(--success-color); color: #fff; }
+.btn-buy:hover, .btn-sell:hover { filter: brightness(1.12); }
+
+/* ---------- 交易 / 持仓 / 我的 ---------- */
+.trade-container { gap: 12px; }
+.form-row input, .form-row select { background: var(--bg-primary); }
+.portfolio-summary { gap: 0; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 8px; overflow: hidden; margin-bottom: 12px; }
+.summary-card { border: 0; border-radius: 0; background: none; text-align: left; padding: 18px 20px; box-shadow: 1px 1px 0 var(--border-color); }
+.summary-card .label { margin-bottom: 2px; font-size: 13px; }
+.summary-card .value { font-size: 28px; font-weight: 600; overflow-wrap: anywhere; }
+.summary-card:first-child .value { color: var(--primary-color); }
+.portfolio-holdings, .portfolio-records { padding: 18px 20px; margin-bottom: 12px; overflow-x: auto; }
+.holdings-table th, .holdings-table td, .records-table th, .records-table td { padding: 10px 12px; }
+.holdings-table td, .records-table td { font-size: 15px; }
+.holdings-table th, .records-table th { background: var(--bg-tertiary); font-size: 13px; }
+.avatar { background: var(--bg-tertiary); border: 2px solid var(--primary-color); width: 76px; height: 76px; font-size: 36px; border-radius: 10px; }
+.profile-header { padding: 24px; margin-bottom: 12px; }
+.achievements-section { padding: 22px; margin-bottom: 12px; }
+.achievement-card { border-radius: var(--radius); padding: 14px; }
+.achievement-card.unlocked .achievement-icon-small { background: color-mix(in srgb, var(--primary-color) 28%, transparent); }
+.achievement-card.locked { opacity: .6; }
+.profile-actions .btn-primary { background: var(--primary-color); color: var(--on-primary); }
+.profile-actions .btn-primary:hover { transform: none; box-shadow: none; }
+.save-container, .setup-container, .modal-content { border-radius: 10px; }
+
+/* ---------- 宽屏：K 线 + 盘口并排 ---------- */
+@media (min-width: 1280px) {
+    .stock-detail { grid-template-columns: minmax(0, 1fr) 240px; grid-template-rows: auto auto 1fr; grid-template-areas: "head head" "chart book" "chart actions"; }
+    .detail-header { grid-area: head; }
+    .detail-chart { grid-area: chart; height: max(470px, calc(100vh - 248px)); }
+    .detail-quote { grid-area: book; }
+    .detail-actions { grid-area: actions; align-self: end; display: grid; grid-template-columns: 1fr 1fr; }
+    .detail-actions #add-watch-btn { grid-column: 1 / -1; }
+}
+
+/* ---------- 平板与手机 ---------- */
+@media (max-width: 1200px) {
+    .market-sidebar { width: 100%; max-width: none; max-height: 380px; }
+    .market-main { max-height: none; }
+    .summary-card .value { font-size: 24px; }
+}
+@media (max-width: 767px) {
+    .main-header { height: auto; flex-wrap: wrap; padding: 8px 12px 0; gap: 0 12px; }
+    .main-nav { order: 3; width: 100%; margin: 4px 0 0; justify-content: space-between; overflow-x: auto; }
+    .main-nav button.nav-btn { padding: 7px 8px; font-size: 14px; }
+    .page { padding: 10px; }
+    .market-main { padding: 12px; }
+    .detail-header { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name time" "price price" "rail rail"; }
+    .stock-price > .price { font-size: 44px; }
+    .limit-price-info { gap: 8px; font-size: 12px; }
+    .limit-price-info .price { font-size: 15px; }
+    .detail-chart { height: 340px; }
+    .chart-hint { display: none; }
+    .volume-chart-container { flex-basis: 76px; }
+    .stock-item-price, .stock-item-change { font-size: 15px; }
+    .stock-item-info .name { font-size: 14px; }
+    .detail-actions { position: sticky; bottom: 0; background: var(--bg-secondary); padding: 8px 0; }
+}
+@media (max-width: 480px) {
+    .auth-container { padding: 28px 22px 24px; }
+    .auth-container h1 { font-size: 19px; }
+    #auth-lang-toggle { top: 14px; right: 14px; }
+    .auth-container { padding-top: 56px; }
+    .limit-price-info { grid-template-columns: 1fr 1fr; }
+    .limit-rail { order: 0; grid-column: 1 / -1; margin-block: 3px; }
+    .limit-price-info > span:first-child { text-align: right; }
+}
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+
+/* 下单提交按钮：整行宽度 */
+.trade-form .btn-large { display: block; width: 100%; padding: 14px; border: 0; border-radius: var(--radius); font-weight: 700; cursor: pointer; }
+.trade-form .btn-buy { background: var(--danger-color); color: #fff; }
+.trade-form .btn-sell { background: var(--success-color); color: #fff; }

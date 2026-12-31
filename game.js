@@ -573,6 +573,11 @@ function sanitizeSaveData(raw) {
     return save;
 }
 
+// 图表颜色跟随当前主题（CSS 变量定义在 ui.css）
+function themeColor(name) {
+    return getComputedStyle(document.body).getPropertyValue(name).trim() || '#888';
+}
+
 class StockSimulator {
     constructor() {
         this.currentUser = null;
@@ -3897,7 +3902,7 @@ class StockSimulator {
         // 左边距按价格标签的实际宽度动态计算。
         // 固定 40px 时标签右对齐在 x = 35，四位数及以上的价格（1525.12）左端会落到
         // 负坐标，被画布左边缘裁掉（只剩 525.12），贵州茅台这类高价股必现。
-        ctx.font = '12px Arial';
+        ctx.font = '12px "Barlow Semi Condensed", Arial, sans-serif';
         let maxPriceLabelWidth = 0;
         for (let i = 0; i <= 5; i++) {
             const labelWidth = ctx.measureText((maxPrice - (priceRange / 5) * i).toFixed(2)).width;
@@ -3925,7 +3930,7 @@ class StockSimulator {
         };
 
         // 绘制网格
-        ctx.strokeStyle = 'rgba(128, 128, 128, 0.2)';
+        ctx.strokeStyle = themeColor('--grid-color');
         ctx.lineWidth = 1;
         for (let i = 0; i <= 5; i++) {
             const y = padding + (chartHeight / 5) * i;
@@ -3938,8 +3943,8 @@ class StockSimulator {
 
             // 价格标签
             const price = maxPrice - (priceRange / 5) * i;
-            ctx.fillStyle = '#888';
-            ctx.font = '12px Arial';
+            ctx.fillStyle = themeColor('--text-secondary');
+            ctx.font = '12px "Barlow Semi Condensed", Arial, sans-serif';
             ctx.textAlign = 'right';
             ctx.fillText(price.toFixed(2), padding - 5, y + 4);
         }
@@ -3956,8 +3961,8 @@ class StockSimulator {
             const lowY = padding + (maxPrice - candle.low) / priceRange * chartHeight;
 
             const isUp = candle.close >= candle.open;
-            ctx.strokeStyle = isUp ? '#ff4d4f' : '#52c41a';
-            ctx.fillStyle = isUp ? '#ff4d4f' : '#52c41a';
+            ctx.strokeStyle = isUp ? themeColor('--up-color') : themeColor('--down-color');
+            ctx.fillStyle = isUp ? themeColor('--up-color') : themeColor('--down-color');
 
             // 影线
             ctx.beginPath();
@@ -3973,7 +3978,7 @@ class StockSimulator {
 
         // 绘制当前价格线（总是显示）
         const currentY = padding + (maxPrice - data.price) / priceRange * chartHeight;
-        ctx.strokeStyle = '#58a6ff';
+        ctx.strokeStyle = themeColor('--primary-color');
         ctx.lineWidth = 2;
         ctx.setLineDash([5, 5]);
         ctx.beginPath();
@@ -3989,16 +3994,16 @@ class StockSimulator {
             const selW = Math.abs(state.selectionEnd.x - state.selectionStart.x);
             const selH = Math.abs(state.selectionEnd.y - state.selectionStart.y);
             
-            ctx.fillStyle = 'rgba(88, 166, 255, 0.2)';
-            ctx.strokeStyle = 'rgba(88, 166, 255, 0.8)';
+            ctx.fillStyle = themeColor('--selection-fill');
+            ctx.strokeStyle = themeColor('--primary-color');
             ctx.lineWidth = 1;
             ctx.fillRect(selX, selY, selW, selH);
             ctx.strokeRect(selX, selY, selW, selH);
         }
 
         // 绘制时间标签
-        ctx.fillStyle = '#888';
-        ctx.font = '10px Arial';
+        ctx.fillStyle = themeColor('--text-secondary');
+        ctx.font = '10px "Barlow Semi Condensed", Arial, sans-serif';
         ctx.textAlign = 'center';
         const timeStep = Math.max(1, Math.floor(visibleCount / 5));
         for (let i = 0; i < visibleData.length; i += timeStep) {
@@ -4128,7 +4133,7 @@ class StockSimulator {
         // 左边距按成交量刻度标签的实际宽度动态计算。
         // 固定 60px 时，五位数以上的价格会带来 4 位数的“万/亿”标签（如 15957.82），
         // 右对齐在 x = 55 的标签左端会落到负坐标而被画布左边缘裁掉。
-        ctx.font = '11px Arial';
+        ctx.font = '11px "Barlow Semi Condensed", Arial, sans-serif';
         let maxVolumeLabelWidth = 0;
         for (let i = 0; i <= 3; i++) {
             const labelWidth = ctx.measureText(formatVolume((volumeRange / 3) * i)).width;
@@ -4159,7 +4164,7 @@ class StockSimulator {
             barSpacing: chartWidth / visibleCount
         };
 
-        ctx.strokeStyle = 'rgba(128, 128, 128, 0.2)';
+        ctx.strokeStyle = themeColor('--grid-color');
         ctx.lineWidth = 1;
         for (let i = 0; i <= 3; i++) {
             const y = topPadding + (chartHeight / 3) * i;
@@ -4169,9 +4174,9 @@ class StockSimulator {
             ctx.lineTo(rect.width - rightPadding, y);
             ctx.stroke();
 
-            const volume = (volumeRange / 3) * i;
-            ctx.fillStyle = '#888';
-            ctx.font = '11px Arial';
+            const volume = (volumeRange / 3) * (3 - i); // 修复：刻度自下而上递增
+            ctx.fillStyle = themeColor('--text-secondary');
+            ctx.font = '11px "Barlow Semi Condensed", Arial, sans-serif';
             ctx.textAlign = 'right';
             ctx.fillText(formatVolume(volume), leftPadding - 5, y + 4);
         }
@@ -4186,14 +4191,14 @@ class StockSimulator {
             const y = topPadding + chartHeight - barHeight;
 
             const isUp = candle.close >= candle.open;
-            ctx.fillStyle = isUp ? 'rgba(255, 77, 79, 1)' : 'rgba(82, 196, 26, 1)';
+            ctx.fillStyle = isUp ? themeColor('--up-color') : themeColor('--down-color');
 
             debugLog('Drawing bar:', { x, y, barWidth, barHeight, volume: candle.volume });
             ctx.fillRect(x - barWidth / 2, y, barWidth, barHeight);
         });
 
-        ctx.fillStyle = '#888';
-        ctx.font = '10px Arial';
+        ctx.fillStyle = themeColor('--text-secondary');
+        ctx.font = '10px "Barlow Semi Condensed", Arial, sans-serif';
         ctx.textAlign = 'center';
         const timeStep = Math.max(1, Math.floor(visibleCount / 5));
         for (let i = 0; i < visibleData.length; i += timeStep) {
@@ -6107,6 +6112,13 @@ class StockSimulator {
     }
 
     toggleTheme() {
+        // 切换后立即按新主题重绘图表（暂停行情时也生效）
+        requestAnimationFrame(() => {
+            if (!this.selectedStock) return;
+            const data = this.stockData.get(this.selectedStock.code);
+            this.drawKLine(data);
+            this.drawVolume(data);
+        });
         const current = document.body.className;
         const themes = ['', 'light-theme', 'festival-theme'];
         const currentIndex = themes.indexOf(current);

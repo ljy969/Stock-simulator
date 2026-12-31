@@ -16,7 +16,7 @@
 ---
 <div align="center">
   <a href="https://www.bilibili.com/video/BV1sWNwzVEek/" target="_blank">
-    <img src="./images/cover.jpg" width="600" alt="全新股票模拟器演示视频">
+    <img src="./images/cover.png" width="600" alt="全新股票模拟器演示视频">
   </a>
   <p>📺 <b><a href="https://www.bilibili.com/video/BV1sWNwzVEek/" target="_blank">点击此处在 Bilibili 上观看完整演示视频。</a></b></p>
   <p>▶️ <b><a href="https://youtu.be/SESTTuLqTi4?si=GlUPLyUWA1FDomzB" target="_blank">点击此处在 YouTube 上观看完整的演示视频。</a></b></p>
